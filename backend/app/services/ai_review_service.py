@@ -88,18 +88,34 @@ GitHub Pull Request Changes:
 
     try:
         result = json.loads(response)
-
-        if (
-            not isinstance(result, dict)
-            or "findings" not in result
-            or not isinstance(result["findings"], list)
-        ):
-            raise ValueError("Invalid AI response format")
-
-        return result
-
-    except (json.JSONDecodeError, ValueError) as e:
+    except json.JSONDecodeError as e:
         raise ValueError("AI returned invalid JSON") from e
+
+    required_fields = (
+        "title",
+        "severity",
+        "category",
+        "file",
+        "line",
+        "description",
+        "suggestion",
+    )
+
+    if isinstance(result, dict):
+        if "findings" in result:
+            if not isinstance(result["findings"], list):
+                raise ValueError("Invalid AI response format: 'findings' must be a list")
+            return result
+
+        if all(field in result for field in required_fields):
+            return {"findings": [result]}
+
+        raise ValueError("Invalid AI response format: missing 'findings' key or required finding fields")
+
+    if isinstance(result, list) and len(result) == 0:
+        return {"findings": []}
+
+    raise ValueError("Invalid AI response format")
 
 
 def verify_findings(findings: list, code: str):

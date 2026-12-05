@@ -79,6 +79,39 @@ class TestReviewPipeline(unittest.TestCase):
             [{"title": "Static Issue"}]
         )
 
+    @patch("app.services.review_pipeline_service.verify_findings")
+    @patch("app.services.review_pipeline_service.validate_findings")
+    @patch("app.services.review_pipeline_service.review_code")
+    @patch("app.services.review_pipeline_service.run_static_analysis")
+    def test_pipeline_preserves_static_findings_when_ai_review_fails(
+        self,
+        mock_static,
+        mock_review,
+        mock_validate,
+        mock_verify
+    ):
+        mock_static.return_value = {
+            "findings": [{"title": "Static Issue"}]
+        }
+
+        mock_review.side_effect = ValueError("AI returned invalid JSON")
+
+        result = run_complete_review("sample diff", "sample/path")
+
+        self.assertEqual(result["static_findings"], 1)
+        self.assertEqual(result["ai_findings"], 0)
+        self.assertEqual(result["total_findings"], 1)
+        self.assertEqual(
+            result["findings"],
+            [{"title": "Static Issue"}]
+        )
+        self.assertEqual(
+            [f for f in result["findings"] if f.get("title") != "Static Issue"],
+            []
+        )
+        mock_validate.assert_not_called()
+        mock_verify.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
