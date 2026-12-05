@@ -7,9 +7,9 @@ from app.services.github_pr_service import (
 )
 from app.services.ai_review_service import (
     review_code,
-    validate_findings
+    validate_findings,
+    verify_findings
 )
-
 
 def main(target_file: str | None = None):
     owner = "s-sandhiya-06"
@@ -50,11 +50,21 @@ def main(target_file: str | None = None):
             print(f"[{idx}/{total_to_review}] Sending AI review request for {filename}...")
             ai_result = review_code(review_input)
             validated_result = validate_findings(ai_result, review_input)
-            print(f"[{idx}/{total_to_review}] Completed AI review for {filename}.")
+            verified_indices = verify_findings(
+                validated_result["findings"],
+                review_input
+            )
 
+            verified_findings = [
+                validated_result["findings"][index]
+                for index in verified_indices
+            ]
+            print(f"[{idx}/{total_to_review}] Completed AI review for {filename}.")
+            print("Stage 1 findings:", validated_result["total_findings"])
+            print("Stage 2 verified findings:", len(verified_findings))
             print("Findings:", validated_result["total_findings"])
 
-            for finding in validated_result["findings"]:
+            for finding in verified_findings:
                 print("\nTitle:", finding["title"])
                 print("Severity:", finding["severity"])
                 print("File:", finding["file"])

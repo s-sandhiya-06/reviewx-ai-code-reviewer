@@ -1,6 +1,10 @@
 
 from app.services.static_analysis_service import run_static_analysis
-from app.services.ai_review_service import review_code, validate_findings
+from app.services.ai_review_service import (
+    review_code,
+    validate_findings,
+    verify_findings
+)
 
 
 def run_complete_review(code: str, target_path: str):
@@ -11,18 +15,29 @@ def run_complete_review(code: str, target_path: str):
     # 2. Run AI code review
     ai_report = review_code(code)
 
-    # 3. Validate AI findings
+    # 3. Validate AI findings using Python
     validated_ai_report = validate_findings(ai_report, code)
 
-    # 4. Combine findings
+    # 4. Verify validated findings using AI
+    verified_indices = verify_findings(
+        validated_ai_report["findings"],
+        code
+    )
+
+    verified_ai_findings = [
+        validated_ai_report["findings"][index]
+        for index in verified_indices
+    ]
+
+    # 5. Combine static and verified AI findings
     combined_findings = (
         static_report["findings"]
-        + validated_ai_report["findings"]
+        + verified_ai_findings
     )
 
     return {
         "static_findings": len(static_report["findings"]),
-        "ai_findings": validated_ai_report["total_findings"],
+        "ai_findings": len(verified_ai_findings),
         "total_findings": len(combined_findings),
         "findings": combined_findings
     }

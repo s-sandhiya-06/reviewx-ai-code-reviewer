@@ -102,6 +102,90 @@ GitHub Pull Request Changes:
         raise ValueError("AI returned invalid JSON") from e
 
 
+def verify_findings(findings: list, code: str):
+    """Verify potential AI findings against the actual PR diff."""
+
+    if not findings:
+        return []
+
+    prompt = f"""
+You are a strict senior software engineer verifying potential
+GitHub Pull Request code review findings.
+
+You must independently examine each finding against the supplied diff.
+
+Accept a finding ONLY if:
+1. The described issue is genuinely present in the added code.
+2. The explanation matches the actual code behavior.
+3. The issue is actionable and not speculative.
+4. The finding is not based on an invented attack scenario.
+5. The issue is not already handled by surrounding code.
+
+Reject findings that:
+- Describe normal or safe code as vulnerable.
+- Confuse code that detects dangerous patterns with code that executes them.
+- Assume missing security controls without evidence.
+- Make generic security recommendations.
+- Cannot be established from the supplied diff.
+
+CRITICAL OUTPUT RULES:
+
+You are NOT generating a code review report.
+You are NOT allowed to return findings, descriptions, suggestions,
+severity, or any other review fields.
+
+Your ONLY task is to decide which existing findings are genuine.
+
+Return exactly this JSON structure:
+
+{{"verified_indices": [0]}}
+
+The numbers must be zero-based indexes from POTENTIAL FINDINGS.
+
+If finding 0 is genuine, include 0.
+If finding 1 is genuine, include 1.
+If none are genuine, return {{"verified_indices": []}}.
+
+Do not copy or rewrite the original findings.
+Do not return a "findings" property.
+Return JSON only, with no Markdown.
+
+POTENTIAL FINDINGS:
+{json.dumps(findings, indent=2)}
+
+PULL REQUEST DIFF:
+{code}
+"""
+
+    try:
+        response = generate_ai_response(prompt)
+    except Exception:
+        return []
+
+    try:
+        result = json.loads(response)
+
+        if (
+            not isinstance(result, dict)
+            or not isinstance(result.get("verified_indices"), list)
+        ):
+            return []
+
+        verified_indices = result["verified_indices"]
+
+        if not all(
+            isinstance(index, int)
+            and not isinstance(index, bool)
+            and 0 <= index < len(findings)
+            for index in verified_indices
+        ):
+            return []
+
+        return list(dict.fromkeys(verified_indices))
+
+    except (json.JSONDecodeError, TypeError):
+        return []
+
 def extract_added_lines(code: str):
     """Extract a mapping of {filename: {new_line_number: source_line}} for added diff lines."""
     added_lines = {}

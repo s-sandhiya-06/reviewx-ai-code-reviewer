@@ -2,7 +2,12 @@ import json
 import unittest
 from unittest.mock import patch
 
-from app.services.ai_review_service import extract_added_lines, review_code, validate_findings
+from app.services.ai_review_service import (
+    extract_added_lines,
+    review_code,
+    validate_findings,
+    verify_findings
+)
 
 
 class TestValidateFindings(unittest.TestCase):
@@ -441,6 +446,51 @@ Changes:
             'cursor.execute(f"SELECT * FROM users WHERE name = \'{username}\'")'
         )
 
+
+    @patch("app.services.ai_review_service.generate_ai_response")
+    def test_verify_findings_accepts_valid_indices(self, mock_generate):
+        findings = [
+            {"title": "SQL Injection", "line": 2},
+            {"title": "False Positive", "line": 5}
+        ]
+
+        mock_generate.return_value = json.dumps({
+            "verified_indices": [0]
+        })
+
+        result = verify_findings(findings, "sample diff")
+
+        self.assertEqual(result, [0])
+        mock_generate.assert_called_once()
+
+    @patch("app.services.ai_review_service.generate_ai_response")
+    def test_verify_findings_rejects_invalid_response(self, mock_generate):
+        findings = [{"title": "SQL Injection", "line": 2}]
+
+        mock_generate.return_value = json.dumps({
+            "verified_indices": [5]
+        })
+
+        result = verify_findings(findings, "sample diff")
+
+        self.assertEqual(result, [])
+
+    @patch("app.services.ai_review_service.generate_ai_response")
+    def test_verify_findings_skips_empty_findings(self, mock_generate):
+        result = verify_findings([], "sample diff")
+
+        self.assertEqual(result, [])
+        mock_generate.assert_not_called()
+    @patch("app.services.ai_review_service.generate_ai_response")
+    def test_verify_findings_handles_ollama_failure(self, mock_generate):
+        findings = [{"title": "SQL Injection", "line": 2}]
+
+        mock_generate.side_effect = RuntimeError("Ollama unavailable")
+
+        result = verify_findings(findings, "sample diff")
+
+        self.assertEqual(result, [])
+        mock_generate.assert_called_once()
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
