@@ -31,6 +31,18 @@ IMPORTANT RULES:
 10. Do not report code that is already implemented correctly.
 11. Do not assume a vulnerability exists without clear justification in the added code.
 12. Do not flag code merely because it could theoretically be misused.
+13. Do not report information disclosure merely because a function returns data, a dictionary, API response, or review report.
+14. Report information disclosure only when the added code demonstrates a concrete exposure of sensitive information to an unauthorized or unintended recipient.
+15. Do not classify normal data processing, storing, combining, or returning results as a security vulnerability without a specific attack scenario.
+16. Do not recommend JWTs, hashing, encryption, or other security mechanisms as generic replacements for ordinary data structures.
+17. Do not report a function call as vulnerable merely because it processes potentially sensitive data.
+18. For every security finding, explain:
+    - What specific vulnerability exists.
+    - How an attacker could exploit it.
+    - What security boundary or sensitive resource is affected.
+19. Do not invent an attack scenario or assume missing security controls are absent.
+20. Distinguish code that detects or analyzes dangerous patterns from code that actually executes those patterns.
+21. If the diff does not provide sufficient evidence of a genuine, actionable issue, omit the finding.
 
 STRICT OUTPUT FORMAT:
 

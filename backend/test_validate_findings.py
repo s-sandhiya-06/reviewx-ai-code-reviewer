@@ -7,7 +7,7 @@ from app.services.ai_review_service import extract_added_lines, review_code, val
 
 class TestValidateFindings(unittest.TestCase):
 
-    def test_accepts_correct_filename_and_line_without_llm_evidence(self):
+    def test_valid_finding_automatically_extracts_evidence(self):
         sample_code = """
 File: src/main.py
 Status: modified
@@ -79,7 +79,7 @@ Changes:
         self.assertEqual(finding["severity"], "HIGH")
         self.assertEqual(finding["evidence"], 'token = "hardcoded-secret-123"')
 
-    def test_rejects_incorrect_filename(self):
+    def test_rejects_wrong_filename(self):
         sample_code = """
 File: src/main.py
 Status: modified
@@ -97,7 +97,6 @@ Changes:
                     "category": "Security",
                     "file": "src/other.py",
                     "line": 2,
-                    "evidence": "os.system(cmd)",
                     "description": "Unsanitized command execution.",
                     "suggestion": "Use subprocess.run without shell=True."
                 }
@@ -108,56 +107,18 @@ Changes:
         self.assertEqual(validated["total_findings"], 0)
         self.assertEqual(validated["findings"], [])
 
-    def test_rejects_incorrect_line_number_and_context_lines(self):
-        sample_code = """
-File: src/main.py
+    def test_rejects_context_and_deleted_lines(self):
+        deleted_only_diff = """
+File: src/auth.py
 Status: modified
 
 Changes:
-@@ -1,3 +1,4 @@
- import os
-+os.system(cmd)
- print("done")
- return 0
+@@ -5,3 +5,2 @@
+ def verify(pw):
+-    return pw == "admin123"
+     return False
 """
-        ai_result = {
-            "findings": [
-                {
-                    "title": "Context Line Finding",
-                    "severity": "MEDIUM",
-                    "category": "Reliability",
-                    "file": "src/main.py",
-                    "line": 1,
-                    "description": "Points to unchanged context line.",
-                    "suggestion": "N/A"
-                },
-                {
-                    "title": "Out Of Range Finding",
-                    "severity": "LOW",
-                    "category": "Bug",
-                    "file": "src/main.py",
-                    "line": 99,
-                    "description": "Points outside diff.",
-                    "suggestion": "N/A"
-                },
-                {
-                    "title": "Boolean Line Finding",
-                    "severity": "LOW",
-                    "category": "Bug",
-                    "file": "src/main.py",
-                    "line": True,
-                    "description": "Invalid line type.",
-                    "suggestion": "N/A"
-                }
-            ]
-        }
-
-        validated = validate_findings(ai_result, sample_code)
-        self.assertEqual(validated["total_findings"], 0)
-        self.assertEqual(validated["findings"], [])
-
-    def test_rejects_deleted_line_reference(self):
-        sample_code = """
+        replacement_diff = """
 File: src/auth.py
 Status: modified
 
@@ -168,7 +129,20 @@ Changes:
 +    return check_hash(pw)
      return False
 """
-        ai_result = {
+        context_finding = {
+            "findings": [
+                {
+                    "title": "Context Line Finding",
+                    "severity": "MEDIUM",
+                    "category": "Reliability",
+                    "file": "src/auth.py",
+                    "line": 5,
+                    "description": "Points to unchanged context line.",
+                    "suggestion": "N/A"
+                }
+            ]
+        }
+        deleted_finding = {
             "findings": [
                 {
                     "title": "Deleted Hardcoded Password",
@@ -183,27 +157,91 @@ Changes:
             ]
         }
 
-        # Line 6 in the new file is "+    return check_hash(pw)", wait:
-        # Let's test both: line 6 IS the added replacement line, while deleted-only hunk has no added line.
-        deleted_only_diff = """
-File: src/auth.py
-Status: modified
+        self.assertEqual(validate_findings(context_finding, deleted_only_diff)["total_findings"], 0)
+        self.assertEqual(validate_findings(deleted_finding, deleted_only_diff)["total_findings"], 0)
 
-Changes:
-@@ -5,3 +5,2 @@
- def verify(pw):
--    return pw == "admin123"
-     return False
-"""
-        rejected = validate_findings(ai_result, deleted_only_diff)
-        self.assertEqual(rejected["total_findings"], 0)
-
-        # And when a replacement line exists at line 6, evidence comes from the new added line, NOT the deleted line!
-        replaced = validate_findings(ai_result, sample_code)
+        # When line 6 is a new replacement line, evidence comes from the added line, never the deleted one.
+        replaced = validate_findings(deleted_finding, replacement_diff)
         self.assertEqual(replaced["total_findings"], 1)
         self.assertEqual(replaced["findings"][0]["evidence"], "return check_hash(pw)")
 
-    def test_multiple_hunks_deleted_context_new_files_and_no_newline(self):
+    def test_rejects_invalid_line_numbers_and_boolean_lines(self):
+        sample_code = """
+File: src/main.py
+Status: modified
+
+Changes:
+@@ -1,3 +1,5 @@
+ import os
++os.system(cmd)
++
+ print("done")
+ return 0
+"""
+        ai_result = {
+            "findings": [
+                {
+                    "title": "Out Of Range Finding",
+                    "severity": "LOW",
+                    "category": "Bug",
+                    "file": "src/main.py",
+                    "line": 99,
+                    "description": "Points outside diff.",
+                    "suggestion": "N/A"
+                },
+                {
+                    "title": "Zero Line Finding",
+                    "severity": "LOW",
+                    "category": "Bug",
+                    "file": "src/main.py",
+                    "line": 0,
+                    "description": "Non-positive line number.",
+                    "suggestion": "N/A"
+                },
+                {
+                    "title": "Negative Line Finding",
+                    "severity": "LOW",
+                    "category": "Bug",
+                    "file": "src/main.py",
+                    "line": -2,
+                    "description": "Negative line number.",
+                    "suggestion": "N/A"
+                },
+                {
+                    "title": "Boolean Line Finding",
+                    "severity": "LOW",
+                    "category": "Bug",
+                    "file": "src/main.py",
+                    "line": True,
+                    "description": "Boolean line type.",
+                    "suggestion": "N/A"
+                },
+                {
+                    "title": "String Line Finding",
+                    "severity": "LOW",
+                    "category": "Bug",
+                    "file": "src/main.py",
+                    "line": "2",
+                    "description": "String line type.",
+                    "suggestion": "N/A"
+                },
+                {
+                    "title": "Blank Added Line Finding",
+                    "severity": "LOW",
+                    "category": "Style",
+                    "file": "src/main.py",
+                    "line": 3,
+                    "description": "Blank line should be ignored.",
+                    "suggestion": "Remove."
+                }
+            ]
+        }
+
+        validated = validate_findings(ai_result, sample_code)
+        self.assertEqual(validated["total_findings"], 0)
+        self.assertEqual(validated["findings"], [])
+
+    def test_multiple_findings_with_valid_evidence(self):
         sample_code = r"""
 File: app/service.py
 Status: modified
@@ -262,30 +300,12 @@ Changes:
                 },
                 {
                     "title": "Unsafe Deserialization",
-                    "severity": "HIGH",
+                    "severity": "MEDIUM",
                     "category": "Security",
                     "file": "app/new_module.py",
                     "line": 3,
                     "description": "Untrusted pickle.loads.",
                     "suggestion": "Use JSON."
-                },
-                {
-                    "title": "Blank Added Line Should Be Rejected",
-                    "severity": "LOW",
-                    "category": "Style",
-                    "file": "app/new_module.py",
-                    "line": 2,
-                    "description": "Blank line.",
-                    "suggestion": "Remove."
-                },
-                {
-                    "title": "Invalid Severity Should Be Rejected",
-                    "severity": "INFO",
-                    "category": "Style",
-                    "file": "app/new_module.py",
-                    "line": 1,
-                    "description": "Info severity.",
-                    "suggestion": "Ignore."
                 }
             ]
         }
@@ -297,6 +317,74 @@ Changes:
         self.assertEqual(validated["findings"][1]["evidence"], "++counter")
         self.assertEqual(validated["findings"][2]["evidence"], "eval(user_data)")
         self.assertEqual(validated["findings"][3]["evidence"], "data = pickle.loads(raw)")
+
+    def test_rejects_missing_or_malformed_fields(self):
+        sample_code = """
+File: src/main.py
+Status: modified
+
+Changes:
+@@ -1,1 +1,2 @@
+ import os
++os.system(cmd)
+"""
+        ai_result = {
+            "findings": [
+                "not-a-dict",
+                {
+                    "title": "Missing Suggestion",
+                    "severity": "HIGH",
+                    "category": "Security",
+                    "file": "src/main.py",
+                    "line": 2,
+                    "description": "Missing suggestion field."
+                },
+                {
+                    "title": "   ",
+                    "severity": "HIGH",
+                    "category": "Security",
+                    "file": "src/main.py",
+                    "line": 2,
+                    "description": "Blank title.",
+                    "suggestion": "Provide a title."
+                },
+                {
+                    "title": "Non-String Description",
+                    "severity": "HIGH",
+                    "category": "Security",
+                    "file": "src/main.py",
+                    "line": 2,
+                    "description": 123,
+                    "suggestion": "Use string."
+                },
+                {
+                    "title": "Invalid Severity",
+                    "severity": "INFO",
+                    "category": "Security",
+                    "file": "src/main.py",
+                    "line": 2,
+                    "description": "Unsupported severity.",
+                    "suggestion": "Use HIGH, MEDIUM, or LOW."
+                },
+                {
+                    "title": "Non-String Severity",
+                    "severity": 5,
+                    "category": "Security",
+                    "file": "src/main.py",
+                    "line": 2,
+                    "description": "Non-string severity.",
+                    "suggestion": "Use HIGH, MEDIUM, or LOW."
+                }
+            ]
+        }
+
+        validated = validate_findings(ai_result, sample_code)
+        self.assertEqual(validated["total_findings"], 0)
+        self.assertEqual(validated["findings"], [])
+
+        # Malformed top-level result payloads are also handled safely.
+        self.assertEqual(validate_findings("invalid", sample_code), {"findings": [], "total_findings": 0})
+        self.assertEqual(validate_findings({"findings": "not-a-list"}, sample_code), {"findings": [], "total_findings": 0})
 
     def test_raw_unified_diff_without_file_section_header(self):
         raw_diff = """diff --git a/src/new_file.py b/src/new_file.py
@@ -315,7 +403,7 @@ index 0000000..1111111
         )
 
     @patch("app.services.ai_review_service.generate_ai_response")
-    def test_review_code_and_validate_findings_replaces_llm_evidence(self, mock_generate):
+    def test_review_code_prompt_omits_code_snippet_and_validate_uses_diff_evidence(self, mock_generate):
         diff_input = """
 File: src/db.py
 Status: modified
@@ -342,6 +430,9 @@ Changes:
         })
 
         ai_result = review_code(diff_input)
+        sent_prompt = mock_generate.call_args[0][0]
+        self.assertNotIn("code_snippet", sent_prompt)
+
         validated = validate_findings(ai_result, diff_input)
 
         self.assertEqual(validated["total_findings"], 1)
