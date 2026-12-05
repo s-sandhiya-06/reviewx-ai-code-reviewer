@@ -2,53 +2,63 @@
 import hashlib
 import hmac
 import json
+import unittest
 
 from fastapi.testclient import TestClient
 from app.main import app
 from app.core.config import settings
 
-client = TestClient(app)
 
-payload = {
-    "action": "opened",
-    "number": 1,
-    "repository": {
-        "full_name": "s-sandhiya-06/reviewx-ai-code-reviewer"
-    }
-}
+class TestGitHubWebhook(unittest.TestCase):
 
-body = json.dumps(payload).encode("utf-8")
+    def setUp(self):
+        self.client = TestClient(app)
 
-# Generate a valid GitHub-style signature
-signature = "sha256=" + hmac.new(
-    settings.GITHUB_WEBHOOK_SECRET.encode("utf-8"),
-    body,
-    hashlib.sha256
-).hexdigest()
+        self.payload = {
+            "action": "opened",
+            "number": 1,
+            "repository": {
+                "full_name": "s-sandhiya-06/reviewx-ai-code-reviewer"
+            }
+        }
 
-headers = {
-    "X-GitHub-Event": "pull_request",
-    "X-Hub-Signature-256": signature
-}
+        self.body = json.dumps(self.payload).encode("utf-8")
 
-# Test valid signature
-response = client.post(
-    "/webhooks/github",
-    content=body,
-    headers=headers
-)
+    def generate_signature(self):
+        return "sha256=" + hmac.new(
+            settings.GITHUB_WEBHOOK_SECRET.encode("utf-8"),
+            self.body,
+            hashlib.sha256
+        ).hexdigest()
 
-print("Valid signature status:", response.status_code)
-print("Valid signature accepted:", response.status_code == 200)
+    def test_valid_signature(self):
+        headers = {
+            "X-GitHub-Event": "pull_request",
+            "X-Hub-Signature-256": self.generate_signature()
+        }
 
-# Test invalid signature
-headers["X-Hub-Signature-256"] = "sha256=invalid"
+        response = self.client.post(
+            "/webhooks/github",
+            content=self.body,
+            headers=headers
+        )
 
-response = client.post(
-    "/webhooks/github",
-    content=body,
-    headers=headers
-)
+        self.assertEqual(response.status_code, 200)
 
-print("Invalid signature status:", response.status_code)
-print("Invalid signature rejected:", response.status_code == 401)
+    def test_invalid_signature(self):
+        headers = {
+            "X-GitHub-Event": "pull_request",
+            "X-Hub-Signature-256": "sha256=invalid"
+        }
+
+        response = self.client.post(
+            "/webhooks/github",
+            content=self.body,
+            headers=headers
+        )
+
+        self.assertEqual(response.status_code, 401)
+
+
+if __name__ == "__main__":
+    unittest.main()

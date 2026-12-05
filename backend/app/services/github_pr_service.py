@@ -55,3 +55,28 @@ def get_pull_request_files(owner: str, repo: str, pr_number: int):
         page += 1
 
     return files
+
+def prepare_pr_code_for_review(files: list):
+
+    review_parts = []
+
+    for file in files:
+
+        filename = file["filename"]
+        patch = file.get("patch")
+
+        # Skip files without available patches
+        if not patch:
+            continue
+
+        review_parts.append(
+            f"""
+File: {filename}
+Status: {file['status']}
+
+Changes:
+{patch}
+"""
+        )
+
+    return "\n".join(review_parts)
